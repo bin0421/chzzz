@@ -123,6 +123,41 @@ cd frontend && VITE_API_PROXY_TARGET=http://localhost:8081 npm run dev
 
 `kubectl apply -k k8s --dry-run=server`로 매니페스트를 미리 검사할 수 있습니다. 클러스터에 `chzzz` 네임스페이스가 아직 없으면 실패하므로, 처음에는 `kubectl apply -f k8s/storage/namespace.yaml`을 먼저 합니다.
 
+### 공개 서버 배포 (https://chzzz.binbinbin.dev)
+
+공개 테스트 서버는 OCI Always Free VM 한 대(Ampere A1 1 OCPU·6GB, Ubuntu 24.04 arm64)에서 Docker Compose로 실행합니다. 근거는 [ADR-0014](docs/adr/0014-public-server-compose-with-lets-encrypt.md)에 있습니다.
+
+- 루트 `docker-compose.yml` 위에 [`deploy/docker-compose.prod.yml`](deploy/docker-compose.prod.yml)을 겹쳐서 실행합니다.
+  - Caddy는 [`deploy/Caddyfile.prod`](deploy/Caddyfile.prod)를 씁니다. 공개 도메인으로 Let's Encrypt 인증서를 자동으로 받고, 80·443을 엽니다.
+  - DB 포트는 열지 않습니다.
+  - 오토스케일(`k8s/`)은 쓰지 않고 백엔드 1대로 실행합니다.
+- 서버에서 지켜야 할 조건:
+  - DNS `A` 레코드가 서버 공인 IP를 가리켜야 합니다.
+  - OCI 보안 목록과 서버 방화벽에서 TCP 80·443·8189와 UDP 8189를 엽니다.
+  - Docker Engine과 Compose 플러그인이 설치되어 있어야 합니다.
+
+처음 한 번 설정합니다.
+
+```bash
+git clone https://github.com/bin0421/chzzz.git && cd chzzz
+cp deploy/.env.prod.example .env
+sed -i "s/^DB_PASSWORD=.*/DB_PASSWORD=$(openssl rand -hex 24)/" .env   # PUBLIC_HOST·WEBRTC_PUBLIC_IP도 확인
+chmod 600 .env
+```
+
+배포하거나 업데이트할 때는 서버에서 아래 명령을 실행합니다. `git pull` 후 다시 빌드하고 실행합니다.
+
+```bash
+bash deploy/deploy.sh
+```
+
+배포가 끝나면 아래 세 가지를 확인합니다.
+- `https://chzzz.binbinbin.dev`가 인증서 경고 없이 열립니다.
+- `http://`로 접속하면 `https://`로 넘어갑니다(308).
+- `/internal/*`은 404를 돌려줍니다.
+
+공인 인증서이므로 앱(6단계)은 서버 주소에 `https://chzzz.binbinbin.dev`를 넣으면 지문을 묻지 않고 바로 엽니다.
+
 ## 휴대폰 연결
 
 휴대폰 브라우저는 HTTPS 주소에서만 카메라·마이크를 허용합니다. 그래서 전체 실행에는 Caddy가 PC의 LAN IP로 HTTPS 인증서를 직접 만들어 8443 포트로 서비스합니다. 영상은 MediaMTX의 8189 포트(UDP, TCP)로 오갑니다.

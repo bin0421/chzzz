@@ -1,0 +1,24 @@
+# chzzz 공개 서버 HTTPS 입구 (ADR-0014)
+# 로컬 실행용 caddy/Caddyfile과 달리 공개 도메인(PUBLIC_HOST, 예: chzzz.binbinbin.dev)으로 Let's Encrypt 인증서를 자동으로 받는다.
+# 인증서 발급(HTTP-01)과 HTTP → HTTPS 리다이렉트에 80, 서비스에 443을 쓴다. 인증서는 caddy-data 볼륨에 남는다.
+# {$PUBLIC_HOST}는 deploy/docker-compose.prod.yml이 넘기는 환경변수다.
+
+{$PUBLIC_HOST} {
+	# 내부 엔드포인트(MediaMTX 인증·상태 훅)는 밖으로 전달하지 않는다.
+	handle /internal/* {
+		respond 404
+	}
+
+	# 라이브 방송 WHIP/WHEP: /media 접두어를 떼서 MediaMTX WebRTC HTTP 포트로 넘긴다.
+	handle_path /media/* {
+		reverse_proxy mediamtx:8889 {
+			# MediaMTX가 돌려주는 자기 기준 경로(/live/{id}/whip/...)에 /media 접두어를 붙인다.
+			header_down Location "^/(.*)$" "/media/$1"
+		}
+	}
+
+	# 나머지(화면, /api)는 프론트 nginx로 보낸다.
+	handle {
+		reverse_proxy frontend:80
+	}
+}
